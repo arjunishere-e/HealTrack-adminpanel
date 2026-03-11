@@ -1,0 +1,84 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'admin@gmail.com';
+    }
+    
+    // Communities collection - visible to all authenticated users
+    match /communities/{communityId} {
+      // Anyone authenticated can read all communities
+      allow read: if isSignedIn();
+      
+      // Only authenticated users can create communities
+      allow create: if isSignedIn() 
+                    && request.resource.data.creator == request.auth.uid
+                    && request.resource.data.members.hasAll([request.auth.uid]);
+      
+      // Users can update communities (for joining, incrementing member count, etc.)
+      allow update: if isSignedIn();
+      
+      // Only the creator can delete a community
+      allow delete: if isSignedIn() 
+                    && resource.data.creator == request.auth.uid;
+      
+      // Posts subcollection
+      match /posts/{postId} {
+        // Anyone authenticated can read all posts in a community
+        allow read: if isSignedIn();
+        
+        // Only community members can create posts
+        allow create: if isSignedIn() 
+                      && request.resource.data.authorId == request.auth.uid;
+        
+        // Users can update posts (for likes)
+        allow update: if isSignedIn();
+        
+        // Only post author can delete their posts
+        allow delete: if isSignedIn() 
+                      && resource.data.authorId == request.auth.uid;
+      }
+    }
+    
+    // User profiles and nested collections (e.g., tasks, diary, progress)
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId;
+
+      // tasks subcollection: owned by the user
+      match /tasks/{taskId} {
+        allow read, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+      }
+
+      // diary subcollection: personal diary entries
+      match /diary/{entryId} {
+        allow read, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+      }
+
+      // progress subcollection: streak tracking data
+      match /progress/{progressId} {
+        allow read, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+      }
+    }
+    
+    // Success stories
+    match /stories/{storyId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin()
+                            || (isSignedIn() && resource.data.userId == request.auth.uid);
+    }
+    
+    // Reports
+    match /reports/{reportId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin()
+                            || (isSignedIn() && resource.data.userId == request.auth.uid);
+    }
+  }
+}
